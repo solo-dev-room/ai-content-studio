@@ -16,6 +16,8 @@ export interface IssueComment {
 }
 
 export interface ProductionIssueDetails extends ProductionIssue {
+  author: string;
+  updatedAt: string;
   body: string;
   comments: IssueComment[];
 }

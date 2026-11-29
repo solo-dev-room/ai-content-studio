@@ -8,7 +8,9 @@ const issue = {
   number: 7,
   title: "記事原稿",
   state: "open",
-  body: "記事の要件",
+  body: "## 記事の要件\n\n- 見出しを追加",
+  user: { login: "issue-author" },
+  updated_at: "2026-11-28T00:00:00Z",
 };
 const note = {
   user: { login: "author" },
@@ -53,7 +55,7 @@ describe("GitHub issue source", () => {
     );
   });
 
-  it("returns the body and all comment pages with author and update time", async () => {
+  it("preserves Markdown and returns the issue and comments with author and update time", async () => {
     const request = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json(issue))
@@ -67,7 +69,12 @@ describe("GitHub issue source", () => {
       );
     const source = createGitHubIssueSource(async () => "fake-token", request);
     await expect(source.details(repo, 7, signal())).resolves.toEqual({
-      ...issue,
+      number: issue.number,
+      title: issue.title,
+      state: issue.state,
+      body: issue.body,
+      author: issue.user.login,
+      updatedAt: issue.updated_at,
       comments: [
         { author: "author", body: "追加指示", updatedAt: note.updated_at },
         { author: "Deleted account", body: "", updatedAt: note.updated_at },

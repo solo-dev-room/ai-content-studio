@@ -213,6 +213,8 @@ export function createProductionIssuesView(
           return [
             `#${detail.number} ${detail.title} (${detail.state})`,
             `https://github.com/${parts[1]}/${parts[2]}/issues/${detail.number}`,
+            `Author: ${detail.author}`,
+            `Updated: ${detail.updatedAt}`,
             "",
             "Issue description",
             detail.body || "(No description)",
@@ -221,7 +223,8 @@ export function createProductionIssuesView(
             ...(detail.comments.length
               ? detail.comments.flatMap((comment) => [
                   "",
-                  `${comment.author} — ${comment.updatedAt}`,
+                  `Author: ${comment.author}`,
+                  `Updated: ${comment.updatedAt}`,
                   comment.body,
                 ])
               : ["(No comments)"]),

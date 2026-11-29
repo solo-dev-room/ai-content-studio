@@ -85,7 +85,7 @@ GitHubのREST応答はInfrastructureで制作対象・コメントへ変換す�
    ```
 
 2. 開発ホストのExplorerで **AI Content Studio Issues** を展開する。GitHubへの接続を促されたら、コマンドパレットで **AI Content Studio: Connect to GitHub** を実行し、VS CodeのGitHubアカウントを選ぶ。ビューに `solo-dev-room/ai-content-studio` とIssue番号・題名・状態が表示され、PRは一覧に出ない。
-3. Issueを選ぶ。読み取り専用エディターでIssueの本文とコメントの投稿者・更新時刻・本文が表示される。コメントのあるIssueを使うと両方を確認できる。**Load more issues** があれば選ぶと続きを取得する。
+3. Issueを選ぶ。読み取り専用エディターの上部にIssueの投稿者（`Author`）と更新時刻（`Updated`）、続けて本文が表示される。コメントがあるIssueでは、各コメントにも投稿者・更新時刻・本文が表示される。**Load more issues** があれば選ぶと続きを取得する。
 4. GitHub認証の許可がない新しいVS Codeプロファイルでは、接続するまでビューにサインイン案内が表示される。オフラインでビューの更新を実行すると通信エラーが表示され、接続を戻して更新すると一覧が復帰する。Gitリポジトリ外のフォルダーで開いた場合は、リポジトリのルートを開くよう表示される。
 
 ### 自動検証

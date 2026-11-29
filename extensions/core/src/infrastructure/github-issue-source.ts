@@ -40,10 +40,15 @@ function issue(value: ApiRecord): ProductionIssue {
   return { number, title: text(title), state };
 }
 
+function author(value: ApiRecord): string {
+  return value.user === null
+    ? "Deleted account"
+    : text(record(value.user).login);
+}
+
 function comment(value: ApiRecord): IssueComment {
   return {
-    author:
-      value.user === null ? "Deleted account" : text(record(value.user).login),
+    author: author(value),
     updatedAt: text(value.updated_at),
     body: text(value.body ?? ""),
   };
@@ -145,7 +150,13 @@ export function createGitHubIssueSource(
         comments.push(...records(result.data).map(comment));
         if (!result.hasNext) break;
       }
-      return { ...summary, body: text(item.body ?? ""), comments };
+      return {
+        ...summary,
+        author: author(item),
+        updatedAt: text(item.updated_at),
+        body: text(item.body ?? ""),
+        comments,
+      };
     },
   };
 }
