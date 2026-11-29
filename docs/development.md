@@ -43,3 +43,27 @@ GitHub ActionsはUbuntu上で、lockfile固定のインストール、フォー�
 ## 後続の検証
 
 検証用の `ping()` は段階1で使う仮の契約。本格的な工程登録、登録解除、互換性管理、工程固有画面との連携は段階6で扱う。shadcn/uiの採用範囲と、実際の操作画面でのテーマ・フォーカス・キーボード操作の適合性は後続で確認する。Windows、リモート拡張ホスト、ブラウザー版VS Codeの動作は未検証。
+
+## 段階2のプロジェクト設定
+
+Explorerの **AI Content Studio Workflow** は、開いている単一のファイルシステムフォルダーを制作プロジェクトとみなし、フォルダー直下の `.ai-workflow/project.yml` を読み込む。共有する工程設定はこのファイルに置き、Gitで管理する。[設定例](examples/project.yml)をコピーして使える。
+
+- `steps` の配列順が工程順。`id` はプロジェクト内で一意の英小文字・数字・ハイフン・アンダースコアで、先頭は英小文字か数字とする。`name` は一覧の表示名。
+- `execution.kind` が `skill` の場合は `ai` と `skill` が必須。`extension` の場合は `extension` に `publisher.extension` 形式の識別子を指定し、必要に応じて `ai` と `skill` を追加できる。
+- `review` は人間によるレビューが必要な `human` または不要な `none`。`completion` には `approved`（承認）、`artifact-confirmed`（成果物確定）、`succeeded`（処理成功）、`result-verified`（結果確認）を指定できる。`none` では処理成功と結果確認が必須で、承認は指定できない。
+- 工程IDの常時表示は、VS Codeの利用者設定 `aiContentStudio.showStepIds` で切り替える。この値はYAMLに含めない。認証情報も共有設定に含めない。
+
+### 手動確認
+
+1. リポジトリで `pnpm install --frozen-lockfile` を実行する。VS Codeの **Run Core and activation probe** で開発ホストを起動する。
+2. 開発ホストで任意の確認用ローカルフォルダーを1つ開く。Explorerの **AI Content Studio Workflow** を展開し、`Project settings not found` が出ることを確認する。
+3. そのフォルダーに `.ai-workflow` を作り、[設定例](examples/project.yml)を `.ai-workflow/project.yml` として保存する。一覧が「記事原稿 → 画像企画 → 画像候補」の順に変わることを確認する。必要に応じてビュー見出しの更新ボタンを押す。
+4. User Settingsで `aiContentStudio.showStepIds` を切り替え、YAMLの変更なしで工程IDの表示が変わることを確認する。
+5. 2件目の `id` を1件目と同じ値にして保存する。工程一覧が消え、重複エラーが出ることを確認する。設定を戻すと一覧が再表示される。
+6. **Add Folder to Workspace...** で別フォルダーを追加し、複数フォルダーの案内が出ることを確認する。すべてのフォルダーを閉じると1フォルダーを開くよう案内される。
+
+### 検証対象と残りの設計
+
+Vitestで設定例の読み込みと順序、設定未作成・読み取り失敗・不正YAML・工程定義の不備・対象外ワークスペースを確認した。macOS arm64のVS Code 1.148.0では、設定例を置いたフォルダーを開き、Core単体・開発版2拡張・VSIX版2拡張の全構成でビューの表示コマンドと更新コマンドが成功した。ビューの文言と順序、設定保存後の見え方は上記の手動手順で確認できる。
+
+設定の実行方式・レビュー・完了条件はこの段階では宣言を検証する。制作対象のGitHub連携、AI実行、完了判定、工程別拡張の登録・互換性は後続段階で扱う。

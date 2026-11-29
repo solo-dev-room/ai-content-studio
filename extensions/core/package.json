@@ -17,16 +17,51 @@
     "dist/extension.cjs",
     "dist/webview.js",
     "dist/webview.css",
-    "LICENSE"
+    "LICENSE",
+    "yaml-LICENSE.txt"
   ],
   "activationEvents": [
     "onCommand:ai-content-studio.openSmokeView"
   ],
   "contributes": {
+    "views": {
+      "explorer": [
+        {
+          "id": "ai-content-studio.projectWorkflow",
+          "name": "AI Content Studio Workflow",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "ai-content-studio.refreshProjectWorkflow",
+          "when": "view == ai-content-studio.projectWorkflow",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "AI Content Studio",
+      "properties": {
+        "aiContentStudio.showStepIds": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Show step IDs beside names in the project workflow view."
+        }
+      }
+    },
     "commands": [
       {
         "command": "ai-content-studio.openSmokeView",
         "title": "AI Content Studio: Open Smoke View"
+      },
+      {
+        "command": "ai-content-studio.refreshProjectWorkflow",
+        "title": "AI Content Studio: Refresh Project Workflow",
+        "icon": "$(refresh)"
       }
     ]
   },
@@ -36,7 +71,8 @@
   "dependencies": {
     "@ai-content-studio/extension-api": "workspace:*",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.1.0",

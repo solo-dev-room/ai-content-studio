@@ -16,6 +16,14 @@ try {
         recursive: true,
       }),
       cp("LICENSE", join(target, "LICENSE")),
+      ...(extension === "core"
+        ? [
+            cp(
+              "extensions/core/node_modules/yaml/LICENSE",
+              join(target, "yaml-LICENSE.txt"),
+            ),
+          ]
+        : []),
     ]);
     execFileSync(
       "vsce",

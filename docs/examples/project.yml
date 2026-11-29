@@ -1,0 +1,25 @@
+# Copy to .ai-workflow/project.yml at the root of a production folder.
+steps:
+  - id: article-draft
+    name: 記事原稿
+    execution:
+      kind: skill
+      ai: codex
+      skill: article-production
+    review: human
+    completion: [approved, artifact-confirmed]
+  - id: image-plan
+    name: 画像企画
+    execution:
+      kind: skill
+      ai: codex
+      skill: article-image-planning
+    review: human
+    completion: [approved, artifact-confirmed]
+  - id: image-candidates
+    name: 画像候補
+    execution:
+      kind: extension
+      extension: solo-dev-room.ai-content-studio-image-production
+    review: none
+    completion: [succeeded, result-verified]

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -30,7 +30,13 @@ try {
     const root = join(temp, mode);
     const userData = join(root, "u");
     const extensions = join(root, "e");
+    const workspace = join(root, "project");
     await mkdir(extensions, { recursive: true });
+    await mkdir(join(workspace, ".ai-workflow"), { recursive: true });
+    await cp(
+      "docs/examples/project.yml",
+      join(workspace, ".ai-workflow/project.yml"),
+    );
     const isolated = [
       "--user-data-dir",
       userData,
@@ -63,6 +69,7 @@ try {
         ACS_SMOKE_EXTENSIONS: extensions,
       },
       launchArgs: [
+        workspace,
         ...isolated,
         "--skip-welcome",
         "--skip-release-notes",
