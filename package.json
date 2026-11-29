@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint": "eslint . --max-warnings=0",
-    "format:check": "prettier --check package.json pnpm-workspace.yaml tsconfig.json eslint.config.js docs/development.md .github .vscode extensions packages scripts tests",
+    "format:check": "prettier --check package.json pnpm-workspace.yaml tsconfig.json eslint.config.js docs/development.md docs/examples .github .vscode extensions packages scripts tests",
     "package": "pnpm build && node scripts/package.mjs",
     "test:vscode": "node scripts/test-vscode.mjs"
   },

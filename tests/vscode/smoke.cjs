@@ -33,6 +33,12 @@ exports.run = async function run() {
   await vscode.commands.executeCommand("ai-content-studio.openSmokeView");
   assert.equal(core.isActive, true);
   assert.equal(core.exports.ping(), "ready");
+  await vscode.commands.executeCommand(
+    "ai-content-studio.projectWorkflow.focus",
+  );
+  await vscode.commands.executeCommand(
+    "ai-content-studio.refreshProjectWorkflow",
+  );
   console.log(
     `AI Content Studio smoke passed: ${mode} (VS Code ${vscode.version})`,
   );
