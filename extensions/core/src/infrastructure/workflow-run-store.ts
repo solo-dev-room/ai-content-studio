@@ -2,20 +2,24 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   link,
   mkdir,
+  readdir,
   readFile,
   rename,
+  stat,
   unlink,
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
 import type { RunLease, WorkflowRunStore } from "../application/workflow-runs";
 import type { WorkflowRun } from "../domain/workflow-run";
+import { logLimitBytes } from "./sanitized-run-log";
 
 const runStatuses = [
   "running",
   "succeeded",
   "failed",
   "cancelled",
+  "timed-out",
   "interrupted",
 ];
 const idPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -148,6 +152,17 @@ export function makeWorkflowRunStore(
     claimRecovery: (lease) => exclusive(recoveryFile(lease.id), lease),
     endRecovery: (lease) => remove(recoveryFile(lease.id)),
     logPath: (id) => join(dir, `${checkedId(id)}.log`),
+    deleteLog: (id) => remove(join(dir, `${checkedId(id)}.log`)),
+    async pruneLogs(keep) {
+      const retained = new Set(keep);
+      for (const name of await readdir(dir)) {
+        const id = name.slice(0, -4);
+        if (!name.endsWith(".log") || !idPattern.test(id)) continue;
+        const path = join(dir, name);
+        if (!retained.has(id) || (await stat(path)).size > logLimitBytes)
+          await remove(path);
+      }
+    },
   };
 }
 

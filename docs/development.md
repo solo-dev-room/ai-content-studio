@@ -96,9 +96,11 @@ VitestでGit remoteの形式と実リポジトリのルート判定、IssueとPR
 
 **AI Content Studio Issues** のIssue行で **Workflow Run** を開くと、現在の工程と実行履歴を確認できる。工程は設定の先頭から順に進み、次工程の起動は人間が指示する。段階4では `execution.kind: skill` の工程を実行できる。
 
-- 共有YAMLの `execution.ai` はCLIプロファイルの名前。実行ファイルと固定引数は利用者の **User Settings** の `aiContentStudio.cliProfiles` に記述する。CLIは非対話モードで標準入力を読めるよう設定する。拡張は作業ディレクトリに制作フォルダーを指定し、シェルを介さず起動する。構造化した制作対象ID、SKILL名、Issue本文、コメント、追加指示は標準入力で渡す。CLIは自身の既存設定・認証・契約を利用する。
+- 共有YAMLの `execution.ai` はCLIプロファイルの名前。実行ファイルと引数は利用者の **User Settings** の `aiContentStudio.cliProfiles` に記述する。CLIは非対話モードで標準入力を読めるよう設定する。拡張は制作フォルダーでシェルを介さず起動し、制作対象ID、SKILL名、利用者自身の指示を標準入力で渡す。CLIの認証・契約は既存環境を利用する。
+- GitHub由来のIssue題名・本文・コメントは初期選択を空にし、利用者が選んだ項目だけを参考情報として送る。CLIへ渡す全文が読み取り専用エディターに表示され、**Send and run** で確認するまで起動しない。カスタムCLIでGitHubの文章を含める場合は、そのCLIで必要最小限の権限を設定したうえで `externalSandbox: true` を指定する。この設定は利用者による確認で、拡張が外部の権限を検証するものではない。
 - 同じVS Codeプロファイルの同じ制作フォルダーでは、Issueが異なる場合もCLIを同時に1件だけ実行できる。複数ウィンドウ間では、ローカルストレージの排他的な予約で競合を防ぐ。
-- 実行履歴と標準出力・標準エラーのログは、リポジトリ外のCoreのVS Codeローカルストレージに保存する。ログは **Open log** を開き直すと更新される。ビューには最後の256 KiBまで表示し、先頭に完全なログのパスが出る。ログにはCLIが出力した制作情報が含まれる。
+- `timeoutSeconds` の既定値は900秒、設定範囲は1〜3600秒。期限に達すると停止処理を実行し、履歴に **Timed out** と記録する。手動キャンセルは **Cancelled**。停止を確認できない場合は予約を保持する。macOS／LinuxではCLIのプロセスグループを確認する。グループを離れたプロセスやWindowsの子孫プロセスについては停止確認の限界があり、Windowsで中断・タイムアウトした予約は利用者による確認が必要。
+- 標準出力・標準エラーは、既知の認証用環境変数の値（8文字以上）や一般的なトークン表記を保存前にマスクする。未知の秘密や独自形式をすべて検出できるわけではない。ログは制作フォルダー外に1件最大1 MiB、直近20回分まで保存し、次の実行時に古い・上限超過のログを整理する。**Open log** を開き直すと末尾256 KiBが更新され、先頭に保存場所が出る。終了済みのログは **Delete log** で削除でき、工程と実行の履歴は残る。旧版のログは自動で再マスクされない。
 - 再起動後も過去の結果と工程の完了は残る。通常の拡張終了ではCLIに停止を要求する。前の拡張ホストが異常終了した場合は、実行中だった記録を **Interrupted** として扱い、以前のCLIに再接続しない。CLIが停止したことを確認してから **Recover interrupted run** を実行する。以前のホストや記録されたプロセスが残っている場合は予約を解除しない。
 - CLIの終了コードが0でも、それだけでは工程は完了しない。レビュー不要で完了条件が `[succeeded, result-verified]` の工程は、`artifacts` に制作フォルダーからの相対ファイルパスを指定する。成功後に **Check artifacts and complete step** を実行すると、全ファイルがフォルダー内に存在することを確認して工程を完了する。ファイルの内容や更新日時の判定はこの段階の対象外。人間のレビューや成果物確定を要求する工程は、その条件を後続段階で扱う。
 
@@ -137,9 +139,11 @@ VitestでGit remoteの形式と実リポジトリのルート判定、IssueとPR
    }
    ```
 
-3. 同じ開発ホストで **AI Content Studio Issues** を展開する。必要ならコマンドパレットから **AI Content Studio: Connect to GitHub** を実行する。Issue行の再生アイコン **Workflow Run** を押し、**Run current step** を選び、追加指示に `manual smoke` と入力してEnterを押す。
-4. 同じIssueの **Workflow Run → Open log** を開く。GitHub上の対象ID、`acs-workflow-smoke`、`manual smoke`、一時制作フォルダーがログに出て、`out/acs-smoke.txt` が作られる。実行結果は **CLI succeeded** で、現在の工程はまだ最初の工程。**Check artifacts and complete step** を選ぶと次工程に進む。次工程は自動で起動しない。
+3. 同じ開発ホストで **AI Content Studio Issues** を展開する。必要ならコマンドパレットから **AI Content Studio: Connect to GitHub** を実行する。Issue行の再生アイコン **Workflow Run → Run current step** を選び、追加指示に `manual smoke` と入力してEnter。読み取り専用の入力プレビューを開き、GitHubの本文・コメントが含まれていないことを確認して **Send and run** を押す。確認を閉じると実行しない。選択動作も試す場合は検証用プロファイルにだけ一時的に `"externalSandbox": true` を加え、選んだ項目だけがプレビューに出ることを確認する。
+4. 同じIssueの **Workflow Run → Open log** を開く。GitHub上の対象ID、`acs-workflow-smoke`、`manual smoke`、一時制作フォルダーがログに出て、`out/acs-smoke.txt` が作られる。実行結果は **CLI succeeded** で、現在の工程はまだ最初の工程。**Check artifacts and complete step** を選んだ後、同じIssueの **Workflow Run** を開き直すと `Next step` が表示される。
 5. 別のIssueを選び、User Settingsの引数末尾を `wait` に変更して実行する。**Running** のログから開始を確認し、同じフォルダーの別ウィンドウまたは別Issueから再度開いても、実行中は新規実行を選べない。開始したウィンドウの **Cancel running CLI** を押すと **Cancelled** が残る。`fail` に変更して再実行すると **Failed** と終了コード7の履歴が残る。
 6. 開発ホストで **Developer: Reload Window** を実行する。Issuesビューから前と同じIssueの **Workflow Run** を開き、完了済みの工程や失敗・キャンセルした履歴、各ログが残ることを確認する。`no-artifact` を新しいIssueで実行するとCLIは成功するが、生成物がない場合は完了確認で止まる。このケースは手順1から別の空の制作フォルダーを作って確認する。
 
-検証用CLIはNode.jsのローカルプロセスで、AIサービスへの通信は行わない。実際のAI CLIを試す場合は、利用者が既に認証済みのCLIと使用可能なSKILLを選び、同じUser Settingsに非対話・標準入力モードのプロファイルを登録し、YAMLの `ai` と `skill` をその名前に変更する。たとえばCodex CLIで利用者が制作フォルダーへの書き込みを許可する場合、引数は `["exec", "--sandbox", "workspace-write", "-"]`。サービス側の利用枠・課金は既存契約に従う。
+7. タイムアウトを試す場合は引数末尾を `wait`、`timeoutSeconds` を `2` に設定し、確認後に実行する。履歴に **Timed out** が出て、停止後に再実行できる。終了済みの履歴から **Delete log** を選び、実行結果は残っていることを確認する。
+
+検証用CLIはNode.jsのローカルプロセスで、AIサービスへの通信は行わない。既に認証済みのCodex CLIを使う場合は、プロファイルに `"kind": "codex"` と実行ファイルの `command` を指定する。既定は `read-only` で、制作フォルダーへの書き込みが必要な場合だけ `"access": "workspace-write"` を選ぶ。管理プロファイルは利用者のCodex設定と任意引数を読み込まず、認証情報は既存環境から使う。承認による権限昇格、追加書き込みルート、サンドボックス内のネットワーク接続を許可しない。使用可能なSKILLを選び、YAMLの `ai` と `skill` を対応する名前に変更する。サービス側の利用枠・課金は既存契約に従う。

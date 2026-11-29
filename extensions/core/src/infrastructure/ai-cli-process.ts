@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { CliRequest, ProcessOutcome } from "../application/workflow-runs";
+import { sanitizedRunLog } from "./sanitized-run-log";
 
 function alive(pid: number) {
   try {
@@ -44,8 +45,9 @@ export async function runAiCli(
 ): Promise<ProcessOutcome> {
   const log = await open(request.logPath, "wx", 0o600);
   try {
-    await log.write(
-      "AI Content Studio workflow run (stdout and stderr follow)\n",
+    const output = sanitizedRunLog(log, process.env);
+    await output.writeLine(
+      "AI Content Studio workflow run (redacted stdout and stderr follow)",
     );
     if (request.signal.aborted) return { status: "cancelled" };
     const env = { ...process.env };
@@ -58,13 +60,18 @@ export async function runAiCli(
       shell: false,
       detached: grouped,
       windowsHide: true,
-      stdio: ["pipe", log.fd, log.fd],
+      stdio: ["pipe", "pipe", "pipe"],
     });
     const input = child.stdin!; // stdio[0] is always a pipe.
 
     let failure: string | undefined;
+    let stopReason: "cancelled" | "timed-out" | undefined;
     let escalation: Promise<void> | undefined;
     let finishEscalation: (() => void) | undefined;
+    let stoppedWaiting!: () => void;
+    const stopDeadline = new Promise<void>((done) => {
+      stoppedWaiting = done;
+    });
     function terminate(signal: NodeJS.Signals) {
       if (child.pid === undefined) return;
       try {
@@ -84,7 +91,13 @@ export async function runAiCli(
         escalation = new Promise((done) => {
           const timer = setTimeout(() => {
             terminate("SIGKILL");
-            done();
+            // A descendant can keep the pipes open even after its owner exits.
+            setTimeout(() => {
+              child.stdout.destroy();
+              child.stderr.destroy();
+              stoppedWaiting();
+              done();
+            }, 250);
           }, 1_000);
           finishEscalation = () => {
             clearTimeout(timer);
@@ -94,11 +107,32 @@ export async function runAiCli(
       }
     }
 
-    request.signal.addEventListener("abort", stop);
+    const cancel = () => {
+      stopReason ??= "cancelled";
+      stop();
+    };
+    request.signal.addEventListener("abort", cancel);
+    const timeoutMs = request.profile.timeoutMs ?? 15 * 60_000;
+    const timeout = setTimeout(() => {
+      stopReason ??= "timed-out";
+      stop();
+    }, timeoutMs);
     const closed = new Promise<{
       code: number | null;
       signal: NodeJS.Signals | null;
-    }>((done) => child.once("close", (code, signal) => done({ code, signal })));
+    }>((done) =>
+      child.once("close", (code, signal) => {
+        clearTimeout(timeout);
+        done({ code, signal });
+      }),
+    );
+    const captured = Promise.all([
+      output.drain(child.stdout),
+      output.drain(child.stderr),
+    ]).catch(() => {
+      failure = "Could not save the redacted CLI output.";
+      stop();
+    });
     child.on("error", (error: NodeJS.ErrnoException) => {
       failure =
         error.code === "ENOENT"
@@ -106,7 +140,7 @@ export async function runAiCli(
           : "Could not start the configured CLI executable.";
     });
     input.on("error", () => {
-      if (!request.signal.aborted)
+      if (!stopReason)
         failure ??= "The CLI closed its input before receiving the prompt.";
       stop();
     });
@@ -115,7 +149,7 @@ export async function runAiCli(
         void request
           .onStart(child.pid!)
           .then(() => {
-            if (request.signal.aborted) stop();
+            if (stopReason) stop();
             else input.end(request.prompt, "utf8");
           })
           .catch(() => {
@@ -126,23 +160,40 @@ export async function runAiCli(
       });
       child.once("error", () => done());
     });
-    if (request.signal.aborted) stop();
+    if (request.signal.aborted) cancel();
 
     try {
-      const result = await closed;
+      const result = await Promise.race([closed, stopDeadline]);
       await started;
       if (grouped && child.pid !== undefined && isCliAlive(child.pid)) stop();
       else finishEscalation?.();
       await escalation;
-      if (grouped && child.pid !== undefined && isCliAlive(child.pid)) {
+      await captured;
+      const stopError =
+        stopReason === "timed-out"
+          ? `CLI exceeded the ${timeoutMs / 1000}s time limit.`
+          : undefined;
+      if (
+        child.pid !== undefined &&
+        (grouped ? isCliAlive(child.pid) : Boolean(stopReason) || !result)
+      ) {
         return {
-          status: "failed",
-          error:
-            "A CLI subprocess may still be running. Stop it before recovering the reservation.",
+          status: stopReason ?? "failed",
+          error: [
+            stopError,
+            "CLI process tree could not be confirmed stopped. Check it before recovering the reservation.",
+          ]
+            .filter(Boolean)
+            .join(" "),
           processMayStillBeRunning: true,
         };
       }
-      if (request.signal.aborted && !failure) return { status: "cancelled" };
+      if (stopReason) return { status: stopReason, error: stopError };
+      if (!result)
+        return {
+          status: "failed",
+          error: failure ?? "The CLI did not close normally.",
+        };
       if (failure)
         return {
           status: "failed",
@@ -158,7 +209,8 @@ export async function runAiCli(
           : `CLI exited with code ${result.code}.`,
       };
     } finally {
-      request.signal.removeEventListener("abort", stop);
+      clearTimeout(timeout);
+      request.signal.removeEventListener("abort", cancel);
     }
   } finally {
     await log.close();

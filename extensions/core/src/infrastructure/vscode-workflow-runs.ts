@@ -19,15 +19,72 @@ export function cliProfile(alias: string): CliProfile {
     .inspect<Record<string, unknown>>("cliProfiles")?.globalValue;
   const value = profiles && Object.hasOwn(profiles, alias) && profiles[alias];
   if (value && typeof value === "object") {
-    const { command, args } = value as Partial<CliProfile>;
+    const { command, args, kind, access, externalSandbox, timeoutSeconds } =
+      value as {
+        command?: unknown;
+        args?: unknown;
+        kind?: unknown;
+        access?: unknown;
+        externalSandbox?: unknown;
+        timeoutSeconds?: unknown;
+      };
     if (
       typeof command === "string" &&
       command.trim() &&
-      !command.includes("\0") &&
-      Array.isArray(args) &&
-      args.every((arg) => typeof arg === "string" && !arg.includes("\0"))
+      !command.includes("\0")
     ) {
-      return { command: command.trim(), args };
+      const seconds = timeoutSeconds ?? 900;
+      if (
+        typeof seconds !== "number" ||
+        !Number.isInteger(seconds) ||
+        seconds < 1 ||
+        seconds > 3600
+      ) {
+        throw new Error("Set timeoutSeconds to an integer from 1 to 3600.");
+      }
+      if (kind === "codex") {
+        const sandbox = access ?? "read-only";
+        if (sandbox !== "read-only" && sandbox !== "workspace-write")
+          throw new Error(
+            "A managed Codex profile supports read-only or workspace-write.",
+          );
+        if (args !== undefined || externalSandbox !== undefined)
+          throw new Error(
+            "Remove args and externalSandbox from the managed Codex profile.",
+          );
+        return {
+          command: command.trim(),
+          timeoutMs: seconds * 1000,
+          contextAccess: sandbox,
+          args: [
+            "-a",
+            "never",
+            "exec",
+            "--ignore-user-config",
+            "--ephemeral",
+            "--sandbox",
+            sandbox,
+            "-c",
+            "sandbox_workspace_write.network_access=false",
+            "-c",
+            "sandbox_workspace_write.writable_roots=[]",
+            "-",
+          ],
+        };
+      }
+      if (
+        (kind === undefined || kind === "custom") &&
+        Array.isArray(args) &&
+        args.every((arg) => typeof arg === "string" && !arg.includes("\0"))
+      ) {
+        return {
+          command: command.trim(),
+          args,
+          timeoutMs: seconds * 1000,
+          contextAccess:
+            externalSandbox === true ? "external-sandbox" : undefined,
+        };
+      }
     }
   }
   throw new Error(

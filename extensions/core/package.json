@@ -76,11 +76,36 @@
           "additionalProperties": {
             "type": "object",
             "required": [
-              "command",
-              "args"
+              "command"
             ],
             "additionalProperties": false,
             "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "custom",
+                  "codex"
+                ],
+                "default": "custom"
+              },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "workspace-write"
+                ],
+                "description": "Managed Codex sandbox; defaults to read-only."
+              },
+              "externalSandbox": {
+                "type": "boolean",
+                "description": "Allow selection of GitHub text only if you configured a restricted sandbox outside the extension."
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3600,
+                "default": 900
+              },
               "command": {
                 "type": "string"
               },

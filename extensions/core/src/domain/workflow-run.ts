@@ -1,7 +1,12 @@
 import type { ProjectWorkflow, WorkflowStep } from "./project-workflow";
 
 export type RunStatus =
-  "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+  | "timed-out"
+  | "interrupted";
 
 export interface WorkflowRun {
   id: string;

@@ -6,6 +6,7 @@ import {
   readFile,
   rm,
   symlink,
+  writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,6 +53,7 @@ const instructions = {
 const profile = (mode: string) => ({
   command: process.execPath,
   args: [fixture, mode],
+  contextAccess: "external-sandbox" as const,
 });
 
 let base: string;
@@ -107,13 +109,14 @@ describe("workflow execution through the local store and subprocess", () => {
     expect(before.step?.id).toBe(first.id);
     expect(before.latest?.completedAt).toBeUndefined();
     const log = await readFile(runs.logPath(id), "utf8");
-    const payload = JSON.parse(log.split("\n")[1]);
+    const payload = JSON.parse(
+      log.split("\n").find((line) => line.startsWith("{")) ?? "",
+    );
     expect(payload).toMatchObject({
       cwd: workspace,
       targetId: scope.issueKey,
       skill: "article-production",
-      issueBody: "Body",
-      comments: instructions.comments,
+      githubContext: instructions,
       additionalInstructions: 'Extra "quoted" text',
       expectedArtifacts: first.artifacts,
     });
@@ -147,7 +150,11 @@ describe("workflow execution through the local store and subprocess", () => {
       scope,
       first.id,
       stepConfig(first),
-      { command: join(workspace, "missing-cli"), args: [] },
+      {
+        command: join(workspace, "missing-cli"),
+        args: [],
+        contextAccess: "external-sandbox",
+      },
       instructions,
       "",
     );
@@ -159,6 +166,64 @@ describe("workflow execution through the local store and subprocess", () => {
       });
   });
 
+  it("requires a permission boundary for GitHub text, and omits text when nothing is selected", async () => {
+    const runs = makeRuns();
+    const custom = { command: process.execPath, args: [fixture, "success"] };
+    await expect(
+      runs.start(scope, first.id, stepConfig(first), custom, instructions, ""),
+    ).rejects.toThrow("permission boundary");
+    const id = await runs.start(
+      scope,
+      first.id,
+      stepConfig(first),
+      custom,
+      { comments: [] },
+      "",
+    );
+    await expect
+      .poll(async () => (await runs.snapshot(scope)).latest?.status)
+      .toBe("succeeded");
+    const log = await readFile(runs.logPath(id), "utf8");
+    expect(log).not.toContain("Prioritize examples");
+    expect(
+      JSON.parse(log.split("\n").find((line) => line.startsWith("{")) ?? "")
+        .githubContext,
+    ).toEqual({ comments: [] });
+    await expect
+      .poll(async () => (await runs.snapshot(scope)).busy)
+      .toBe(false);
+    await runs.deleteLog(scope, id);
+    await expect(readFile(runs.logPath(id))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    expect((await runs.snapshot(scope)).latest?.id).toBe(id);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "times out, confirms process stop, and releases the reservation",
+    async () => {
+      const runs = makeRuns();
+      await runs.start(
+        scope,
+        first.id,
+        stepConfig(first),
+        { ...profile("ignore-stop"), timeoutMs: 750 },
+        instructions,
+        "",
+      );
+      await expect
+        .poll(
+          async () => {
+            const { latest, busy } = await runs.snapshot(scope);
+            return { status: latest?.status, busy };
+          },
+          { timeout: 5_000 },
+        )
+        .toEqual({ status: "timed-out", busy: false });
+      await start(runs, "success");
+    },
+  );
+
   it("normal shutdown cancels a running CLI and a new controller restores the outcome", async () => {
     const runs = makeRuns();
     const id = await start(runs, "wait");
@@ -169,6 +234,27 @@ describe("workflow execution through the local store and subprocess", () => {
     const reopened = await makeRuns().snapshot(scope);
     expect(reopened.latest).toMatchObject({ id, status: "cancelled" });
     expect(reopened.busy).toBe(false);
+  });
+
+  it("drops logs outside the retained set and oversized legacy logs", async () => {
+    const store = makeWorkflowRunStore(storage, workspace);
+    const lease = { id: randomUUID(), hostPid: process.pid };
+    const keep = randomUUID();
+    const oversized = randomUUID();
+    const old = randomUUID();
+    await store.acquire(lease);
+    await writeFile(store.logPath(keep), "kept");
+    await writeFile(store.logPath(old), "old");
+    await writeFile(store.logPath(oversized), Buffer.alloc(1024 * 1024 + 1));
+    await store.pruneLogs([keep, oversized]);
+    await expect(readFile(store.logPath(keep), "utf8")).resolves.toBe("kept");
+    await expect(readFile(store.logPath(old))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await expect(readFile(store.logPath(oversized))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+    await store.release(lease);
   });
 
   it("blocks a second host and retains cancelled and failed attempts across reruns", async () => {

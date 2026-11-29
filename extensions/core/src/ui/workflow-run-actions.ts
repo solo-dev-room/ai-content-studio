@@ -1,7 +1,11 @@
 import * as vscode from "vscode";
 import { ProductionIssuesError } from "../application/production-issues";
 import type { ProductionIssues } from "../application/production-issues";
-import type { CliProfile } from "../application/workflow-runs";
+import { buildWorkflowPrompt } from "../application/workflow-runs";
+import type {
+  CliProfile,
+  IssueInstructions,
+} from "../application/workflow-runs";
 import type {
   ProjectRepository,
   ProductionIssue,
@@ -11,6 +15,7 @@ import type { WorkflowRun } from "../domain/workflow-run";
 import type { WorkspaceRuns } from "../infrastructure/vscode-workflow-runs";
 
 const logScheme = "ai-content-studio-run-log";
+const previewScheme = "ai-content-studio-run-preview";
 export const manageWorkflowCommand = "ai-content-studio.manageWorkflowRun";
 
 const statuses: Record<WorkflowRun["status"], string> = {
@@ -18,6 +23,7 @@ const statuses: Record<WorkflowRun["status"], string> = {
   succeeded: "CLI succeeded",
   failed: "Failed",
   cancelled: "Cancelled",
+  "timed-out": "Timed out",
   interrupted: "Interrupted",
 };
 
@@ -37,6 +43,7 @@ export function registerWorkflowRunActions(
   readWorkflowRunLog: (path: string) => Promise<string>,
 ): vscode.Disposable {
   const knownLogs = new Map<string, string>();
+  const previews = new Map<string, string>();
   const logChanged = new vscode.EventEmitter<vscode.Uri>();
 
   async function showLog(run: WorkflowRun, path: string) {
@@ -62,6 +69,9 @@ export function registerWorkflowRunActions(
 
   return vscode.Disposable.from(
     logChanged,
+    vscode.workspace.registerTextDocumentContentProvider(previewScheme, {
+      provideTextDocumentContent: (uri) => previews.get(uri.toString()),
+    }),
     vscode.workspace.registerTextDocumentContentProvider(logScheme, {
       onDidChange: logChanged.event,
       async provideTextDocumentContent(uri) {
@@ -74,6 +84,7 @@ export function registerWorkflowRunActions(
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => {
       if (doc.uri.scheme === logScheme) knownLogs.delete(doc.uri.toString());
+      if (doc.uri.scheme === previewScheme) previews.delete(doc.uri.toString());
     }),
     vscode.commands.registerCommand(
       manageWorkflowCommand,
@@ -153,27 +164,95 @@ export function registerWorkflowRunActions(
                   const extra = await vscode.window.showInputBox({
                     title: `Run ${step.name}`,
                     prompt:
-                      "Optional additional instructions for the CLI. Press Enter to run, or Esc to cancel.",
+                      "Optional trusted instructions from you. Press Enter to continue, or Esc to cancel.",
                     ignoreFocusOut: true,
                   });
                   if (extra === undefined) return;
-                  const detail = await vscode.window.withProgress(
-                    {
-                      location: vscode.ProgressLocation.Notification,
-                      title: "Reading GitHub issue and comments",
-                      cancellable: true,
-                    },
-                    (_, token) => {
-                      const controller = new AbortController();
-                      const subscription = token.onCancellationRequested(() =>
-                        controller.abort(),
-                      );
-                      if (token.isCancellationRequested) controller.abort();
-                      return issues
-                        .details(repository, issue.number, controller.signal)
-                        .finally(() => subscription.dispose());
-                    },
+                  const context: IssueInstructions = { comments: [] };
+                  if (profile.contextAccess) {
+                    const detail = await vscode.window.withProgress(
+                      {
+                        location: vscode.ProgressLocation.Notification,
+                        title: "Reading GitHub issue and comments",
+                        cancellable: true,
+                      },
+                      (_, token) => {
+                        const controller = new AbortController();
+                        const subscription = token.onCancellationRequested(() =>
+                          controller.abort(),
+                        );
+                        if (token.isCancellationRequested) controller.abort();
+                        return issues
+                          .details(repository, issue.number, controller.signal)
+                          .finally(() => subscription.dispose());
+                      },
+                    );
+                    const entries = [
+                      {
+                        label: `Issue title and description — ${detail.author}`,
+                        description: detail.title,
+                        include: () => {
+                          context.title = detail.title;
+                          context.body = detail.body;
+                        },
+                      },
+                      ...detail.comments.map((comment) => ({
+                        label: `Comment — ${comment.author}`,
+                        description: comment.updatedAt,
+                        detail: comment.body
+                          .split(/\r?\n/)
+                          .find((line) => line.trim())
+                          ?.slice(0, 150),
+                        include: () =>
+                          context.comments.push({
+                            author: comment.author,
+                            body: comment.body,
+                          }),
+                      })),
+                    ];
+                    const selected = await vscode.window.showQuickPick(
+                      entries,
+                      {
+                        canPickMany: true,
+                        title: "Choose GitHub text to include (optional)",
+                        placeHolder:
+                          "Nothing is selected by default. Select only material you trust as reference.",
+                      },
+                    );
+                    if (selected === undefined) return;
+                    for (const entry of selected) entry.include();
+                  }
+                  const preview = vscode.Uri.from({
+                    scheme: previewScheme,
+                    path: `/CLI-input-${crypto.randomUUID()}.txt`,
+                  });
+                  previews.set(
+                    preview.toString(),
+                    buildWorkflowPrompt(scope, step, context, extra),
                   );
+                  try {
+                    await vscode.window.showTextDocument(
+                      await vscode.workspace.openTextDocument(preview),
+                      {
+                        preview: true,
+                        viewColumn: vscode.ViewColumn.Beside,
+                      },
+                    );
+                  } catch (error) {
+                    previews.delete(preview.toString());
+                    throw error;
+                  }
+                  const boundary =
+                    profile.contextAccess === "external-sandbox"
+                      ? "Externally configured sandbox; the extension cannot verify its permissions."
+                      : profile.contextAccess
+                        ? `Managed sandbox: ${profile.contextAccess}.`
+                        : "Custom CLI profile; GitHub text is excluded.";
+                  const decision = await vscode.window.showWarningMessage(
+                    `Review the CLI input in the editor before running. ${boundary}`,
+                    "Send and run",
+                  );
+                  if (decision !== "Send and run") return;
                   const fresh = await workspace.forIssue(
                     repository,
                     issue.number,
@@ -187,7 +266,7 @@ export function registerWorkflowRunActions(
                     step.id,
                     expected,
                     profile,
-                    detail,
+                    context,
                     extra,
                   );
                   void vscode.window.showInformationMessage(
@@ -224,6 +303,26 @@ export function registerWorkflowRunActions(
               detail: run.startedAt,
               run: () => showLog(run, runs.logPath(run.id)),
             });
+            if (run.status !== "running" && !state.busy)
+              actions.push({
+                label: `Delete log: ${run.stepId}`,
+                detail: run.startedAt,
+                run: async () => {
+                  const result = await vscode.window.showWarningMessage(
+                    "Permanently delete this run's local CLI log? The run history will remain.",
+                    { modal: true },
+                    "Delete log",
+                  );
+                  if (result !== "Delete log") return;
+                  await runs.deleteLog(scope, run.id);
+                  logChanged.fire(
+                    vscode.Uri.from({
+                      scheme: logScheme,
+                      path: `/Run-${run.id}.log`,
+                    }),
+                  );
+                },
+              });
           }
           const selection = await vscode.window.showQuickPick(actions, {
             title: `Workflow Run — #${issue.number}${step ? ` · ${step.name}` : ""}`,
