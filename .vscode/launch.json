@@ -1,0 +1,16 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Core and activation probe",
+      "type": "extensionHost",
+      "request": "launch",
+      "preLaunchTask": "Build extensions",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/extensions/core",
+        "--extensionDevelopmentPath=${workspaceFolder}/extensions/activation-probe"
+      ],
+      "outFiles": ["${workspaceFolder}/extensions/*/dist/**/*.cjs"]
+    }
+  ]
+}
