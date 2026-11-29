@@ -23,12 +23,23 @@
   "activationEvents": [
     "onCommand:ai-content-studio.openSmokeView"
   ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Browsing GitHub issues requires a trusted workspace."
+    }
+  },
   "contributes": {
     "views": {
       "explorer": [
         {
           "id": "ai-content-studio.projectWorkflow",
           "name": "AI Content Studio Workflow",
+          "visibility": "collapsed"
+        },
+        {
+          "id": "ai-content-studio.productionIssues",
+          "name": "AI Content Studio Issues",
           "visibility": "collapsed"
         }
       ]
@@ -38,6 +49,11 @@
         {
           "command": "ai-content-studio.refreshProjectWorkflow",
           "when": "view == ai-content-studio.projectWorkflow",
+          "group": "navigation"
+        },
+        {
+          "command": "ai-content-studio.refreshProductionIssues",
+          "when": "view == ai-content-studio.productionIssues",
           "group": "navigation"
         }
       ]
@@ -62,6 +78,15 @@
         "command": "ai-content-studio.refreshProjectWorkflow",
         "title": "AI Content Studio: Refresh Project Workflow",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "ai-content-studio.refreshProductionIssues",
+        "title": "AI Content Studio: Refresh Issues",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "ai-content-studio.connectGitHub",
+        "title": "AI Content Studio: Connect to GitHub"
       }
     ]
   },

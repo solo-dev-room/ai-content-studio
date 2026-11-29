@@ -39,6 +39,19 @@ exports.run = async function run() {
   await vscode.commands.executeCommand(
     "ai-content-studio.refreshProjectWorkflow",
   );
+  await vscode.commands.executeCommand(
+    "ai-content-studio.productionIssues.focus",
+  );
+  await vscode.commands.executeCommand(
+    "ai-content-studio.refreshProductionIssues",
+  );
+  const issueDocument = await vscode.workspace.openTextDocument(
+    vscode.Uri.parse("ai-content-studio-issue:/studio/project/Issue-7.txt"),
+  );
+  assert.equal(
+    issueDocument.getText(),
+    "Open the root folder of a readable Git repository.",
+  );
   console.log(
     `AI Content Studio smoke passed: ${mode} (VS Code ${vscode.version})`,
   );
