@@ -67,3 +67,27 @@ Explorerの **AI Content Studio Workflow** は、開いている単一のファ�
 Vitestで設定例の読み込みと順序、設定未作成・読み取り失敗・不正YAML・工程定義の不備・対象外ワークスペースを確認した。macOS arm64のVS Code 1.148.0では、設定例を置いたフォルダーを開き、Core単体・開発版2拡張・VSIX版2拡張の全構成でビューの表示コマンドと更新コマンドが成功した。ビューの文言と順序、設定保存後の見え方は上記の手動手順で確認できる。
 
 設定の実行方式・レビュー・完了条件はこの段階では宣言を検証する。制作対象のGitHub連携、AI実行、完了判定、工程別拡張の登録・互換性は後続段階で扱う。
+
+## 段階3のGitHub Issue連携
+
+Explorerの **AI Content Studio Issues** は、信頼済みの単一ローカルGitリポジトリのルートから `origin` を読み、github.com上のリポジトリを識別する。HTTPSと標準のSSH形式に対応する。Gitコマンドが利用可能で、`origin` のURLが1件であることが前提。GitHub Enterprise Server、SSHホストの独自エイリアス、複数リポジトリはこの段階の対象外。
+
+VS Codeの組み込みGitHub認証で、許可済みセッションを使用する。必要な場合はコマンドパレットの **AI Content Studio: Connect to GitHub** から接続する。非公開リポジトリも参照するためGitHub OAuthの `repo` スコープを利用する。拡張が行うAPI操作はGETのみで、トークンをプロジェクト設定・ログ・成果物に保存しない。
+
+GitHubのREST応答はInfrastructureで制作対象・コメントへ変換する。Issue本文・コメントの正本はGitHubにあり、詳細はVS Codeの読み取り専用テキストで表示する。Markdownのプレビューや実行、Issueやコメントの編集はこの段階の対象外。PRは制作対象一覧から除外し、Issue一覧は新しいものから30件単位のAPIページで取得する。GitHubのページにPRが含まれるため、表示件数は30件未満の場合がある。
+
+### 手動確認と期待される動作
+
+1. PRのブランチを開き、`pnpm install --frozen-lockfile` と `pnpm build` を実行する。確認対象のGitリポジトリのルートを最初から指定して開発ホストを起動する。以下は現在のPRクローンを確認対象にする例。macOSで `code` がPATHにない場合は `"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"` に置き換える。
+
+   ```sh
+   code --new-window --extensionDevelopmentPath="$PWD/extensions/core" "$PWD"
+   ```
+
+2. 開発ホストのExplorerで **AI Content Studio Issues** を展開する。GitHubへの接続を促されたら、コマンドパレットで **AI Content Studio: Connect to GitHub** を実行し、VS CodeのGitHubアカウントを選ぶ。ビューに `solo-dev-room/ai-content-studio` とIssue番号・題名・状態が表示され、PRは一覧に出ない。
+3. Issueを選ぶ。読み取り専用エディターの上部にIssueの投稿者（`Author`）と更新時刻（`Updated`）、続けて本文が表示される。コメントがあるIssueでは、各コメントにも投稿者・更新時刻・本文が表示される。**Load more issues** があれば選ぶと続きを取得する。
+4. GitHub認証の許可がない新しいVS Codeプロファイルでは、接続するまでビューにサインイン案内が表示される。オフラインでビューの更新を実行すると通信エラーが表示され、接続を戻して更新すると一覧が復帰する。Gitリポジトリ外のフォルダーで開いた場合は、リポジトリのルートを開くよう表示される。
+
+### 自動検証
+
+VitestでGit remoteの形式と実リポジトリのルート判定、IssueとPRの区別、ページ分割、本文と全コメントの取得、認証・権限・通信エラー、ワークスペース切り替え後の誤取得防止を確認する。VS Code Extension Hostのスモークテストでは、開発版とVSIX版でIssueビューと更新コマンドを起動する。実アカウントのブラウザー認証は上記の手動手順で確認する。
