@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { makeWorkflowRuns } from "../application/workflow-runs";
 import type { RunScope, WorkflowRuns } from "../application/workflow-runs";
+import type { ReviewState, RevisionContext } from "../domain/workflow-review";
 import { stepConfig } from "../domain/workflow-run";
 import type { WorkflowStep } from "../domain/project-workflow";
 import {
@@ -197,6 +198,195 @@ describe("workflow execution through the local store and subprocess", () => {
       code: "ENOENT",
     });
     expect((await runs.snapshot(scope)).latest?.id).toBe(id);
+  });
+
+  it("keeps CLI success, human approval, finalization and step completion separate across restart", async () => {
+    const article: WorkflowStep = {
+      ...first,
+      review: "human",
+      completion: ["succeeded", "approved", "artifact-confirmed"],
+    };
+    const imagePlan: WorkflowStep = { ...article, id: "image-plan" };
+    const context = { ...scope, steps: [article, imagePlan] };
+    const reference = { provider: "test-review", target: "article-42" };
+    let remote: ReviewState = {
+      reference,
+      revision: "draft-v1",
+      phase: "draft",
+      approved: false,
+      changesRequested: false,
+    };
+    const read = async () => remote;
+    const runs = makeRuns();
+    const expectAttempt = async (status: string) => {
+      await expect
+        .poll(async () => {
+          const state = await runs.snapshot(context);
+          return state.busy ? "busy" : state.latest?.status;
+        })
+        .toBe(status);
+    };
+    await runs.start(
+      context,
+      article.id,
+      stepConfig(article),
+      profile("success"),
+      instructions,
+      "",
+    );
+    await expectAttempt("succeeded");
+    await runs.linkReview(context, article, reference, read);
+    await expect(
+      runs.linkReview(
+        { ...context, issueKey: "studio/project#8" },
+        article,
+        reference,
+        read,
+      ),
+    ).rejects.toThrow("already linked");
+    await expect(
+      runs.reviewAction(context, article, remote, read, "complete"),
+    ).rejects.toThrow("open for review");
+
+    remote = { ...remote, phase: "open", changesRequested: true };
+    const revision: RevisionContext = {
+      review: remote,
+      comments: [
+        {
+          author: "editor",
+          body: "Tighten the opening",
+          location: "article.md:4",
+        },
+      ],
+    };
+    await expect(
+      runs.start(
+        context,
+        article.id,
+        stepConfig(article),
+        { ...profile("success"), contextAccess: undefined },
+        { comments: [] },
+        "",
+        { context: revision, read },
+      ),
+    ).rejects.toThrow("permission boundary");
+
+    await runs.start(
+      context,
+      article.id,
+      stepConfig(article),
+      profile("fail"),
+      { comments: [] },
+      "",
+      { context: revision, read },
+    );
+    await expectAttempt("failed");
+    const newer = {
+      ...remote,
+      revision: "draft-v2",
+      approved: true,
+      changesRequested: false,
+    };
+    remote = newer;
+    await expect(
+      runs.reviewAction(context, article, remote, read, "complete"),
+    ).rejects.toThrow("CLI attempt must succeed");
+
+    const id = await runs.start(
+      context,
+      article.id,
+      stepConfig(article),
+      profile("success"),
+      { comments: [] },
+      "Keep the title",
+      { context: { ...revision, review: remote }, read },
+    );
+    await expectAttempt("succeeded");
+    const log = await readFile(runs.logPath(id), "utf8");
+    expect(log).toContain("Tighten the opening");
+    expect(log).toContain("article.md:4");
+    expect(log).toContain("Keep the title");
+    await expect(
+      runs.reviewAction(context, article, remote, read, "complete"),
+    ).rejects.toThrow("Publish a new revision");
+
+    const stale = remote;
+    remote = { ...remote, revision: "draft-v3", approved: false };
+    await expect(
+      runs.reviewAction(context, article, stale, read, "complete"),
+    ).rejects.toThrow("target changed");
+    await expect(
+      runs.reviewAction(context, article, remote, read, "complete"),
+    ).rejects.toThrow("needs human approval");
+
+    remote = { ...remote, approved: true };
+    await expect(
+      runs.reviewAction(context, article, remote, read, "complete"),
+    ).rejects.toThrow("Finalize");
+    await expect(
+      runs.reviewAction(
+        context,
+        article,
+        remote,
+        read,
+        "finalize",
+        async () => {
+          throw new Error("PR merge rejected");
+        },
+      ),
+    ).rejects.toThrow("merge rejected");
+    expect((await runs.snapshot(context)).step?.id).toBe(article.id);
+
+    // An operator merged on the provider directly. Only an explicit check advances the workflow.
+    remote = { ...remote, phase: "finalized", finalVersion: "published-v3" };
+    const reopened = makeRuns();
+    expect((await reopened.snapshot(context)).step?.id).toBe(article.id);
+    await reopened.reviewAction(context, article, remote, read, "complete");
+    const restored = await makeRuns().snapshot(context);
+    expect(restored.step?.id).toBe(imagePlan.id);
+    expect(restored.latest).toBeUndefined();
+    expect(restored.reviews[0].completion).toMatchObject({
+      revision: "draft-v3",
+      finalVersion: "published-v3",
+    });
+  });
+
+  it("distinguishes approval-only completion from an external merge without approval", async () => {
+    const article: WorkflowStep = {
+      ...first,
+      review: "human",
+      completion: ["approved"],
+    };
+    const context = { ...scope, steps: [article, followup] };
+    const reference = { provider: "test-review", target: "article-42" };
+    let remote: ReviewState = {
+      reference,
+      revision: "v1",
+      phase: "open",
+      approved: false,
+      changesRequested: false,
+    };
+    const read = async () => remote;
+    const runs = makeRuns();
+    await runs.linkReview(context, article, reference, read);
+    remote = { ...remote, phase: "finalized", finalVersion: "published" };
+    await expect(
+      runs.reviewAction(context, article, remote, read, "complete"),
+    ).rejects.toThrow("needs human approval");
+    expect((await runs.snapshot(context)).step?.id).toBe(article.id);
+
+    const otherScope = { ...context, issueKey: "studio/project#8" };
+    const other = { provider: "test-review", target: "article-43" };
+    remote = {
+      reference: other,
+      revision: "v2",
+      phase: "open",
+      approved: true,
+      changesRequested: false,
+    };
+    await runs.linkReview(otherScope, article, other, read);
+    await runs.reviewAction(otherScope, article, remote, read, "complete");
+    expect((await runs.snapshot(otherScope)).step?.id).toBe(followup.id);
   });
 
   it.skipIf(process.platform === "win32")(

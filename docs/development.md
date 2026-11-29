@@ -147,3 +147,73 @@ VitestでGit remoteの形式と実リポジトリのルート判定、IssueとPR
 7. タイムアウトを試す場合は引数末尾を `wait`、`timeoutSeconds` を `2` に設定し、確認後に実行する。履歴に **Timed out** が出る。Windowsでは同じ開発ホストの **Workflow Run** を開き直し、手順5と同様に停止を確認してから予約を解除し、再実行できることを確認する。終了済みの履歴から **Delete log** を選び、実行結果は残っていることを確認する。
 
 検証用CLIはNode.jsのローカルプロセスで、AIサービスへの通信は行わない。既に認証済みのCodex CLIを使う場合は、プロファイルに `"kind": "codex"` と実行ファイルの `command` を指定する。既定は `read-only` で、制作フォルダーへの書き込みが必要な場合だけ `"access": "workspace-write"` を選ぶ。管理プロファイルは利用者のCodex設定と任意引数を読み込まず、認証情報は既存環境から使う。承認による権限昇格、追加書き込みルート、サンドボックス内のネットワーク接続を許可しない。使用可能なSKILLを選び、YAMLの `ai` と `skill` を対応する名前に変更する。サービス側の利用枠・課金は既存契約に従う。
+
+## 段階5の共通レビュー
+
+**AI Content Studio Issues → Workflow Run** で、現在の `review: human` 工程に **Link pull request** から同じリポジトリのPRを紐付ける。紐付けは制作フォルダー・Issue・工程ID単位で保存する。工程ごとに別のPRを使う。未マージのまま閉じたPRは、進行中の工程から **Replace closed PR** で差し替えられる。
+
+- **Review** を開き直すたびにGitHubから最新の状態を読み取る。変更ファイル、テキスト差分、会話コメント、提出済みレビュー、行コメントを参照できる。全体へのコメントは **Add review comment**、行指摘は差分から変更行を選ぶ。GitHubがテキスト差分を返さないファイルや大きな差分は **Open pull request on GitHub** から確認する。
+- **Request corrections with AI CLI** は、初回実行と同じプロファイル、SKILL、ログ、キャンセル機能を使う。制作フォルダーでPRの先頭ブランチとコミットをチェックアウトしてから実行する。GitHubのコメントは権限境界を持つプロファイルで選択したものだけを送る。入力プレビューで確認してから起動する。修正は利用者が確認してコミット・pushする。CLIが成功しても同じPRの新しいコミットを読み取るまでは承認・確定に進めない。
+- **Mark PR ready for review**、**Approve current revision**、**Finalize artifact by merging PR** は別操作。GitHubではPR作成者と承認者に別のアカウントが必要。拡張は現行コミットへの承認と有効な変更要求を確認する。承認の必要数、コードオーナー、必須チェック、マージ方法などの最終判定にはGitHubのリポジトリルールが適用される。
+- **Check review and complete step** は最新の状態とYAMLの完了条件を確認して進捗を記録する。`approved` は承認、`artifact-confirmed` はマージ済みの版、`succeeded` はCLI成功、`result-verified` は設定したローカル成果物の存在確認を要求する。中断・失敗した直近のCLI実行がある場合も完了できない。外部操作やマージの失敗で工程が自動的に進むことはない。完了済み工程は記録した版を表示し、次工程は人間が指示する。
+
+### 手動確認と期待される動作
+
+GitHubにIssue・PR・ブランチを作成してマージするため、確認専用の書き込み可能なリポジトリを使う。PR作成者と別のレビュー担当者を用意する。以下のCLIはローカルで動く検証用で、AIサービスの呼び出しは行わない。
+
+1. **拡張を開発するウィンドウのターミナル**でPRブランチとリポジトリルートを開く。`OWNER/REVIEW-SANDBOX` を確認専用のGitHubリポジトリに置き換えて実行する。確認用リポジトリには既定ブランチとテスト用Issueを用意しておく。
+
+   ```sh
+   pnpm install --frozen-lockfile
+   pnpm build
+   acs_dev="$PWD"
+   acs_test="$(mktemp -d)"
+   gh repo clone OWNER/REVIEW-SANDBOX "$acs_test/project"
+   cd "$acs_test/project"
+   mkdir -p .ai-workflow
+   cp "$acs_dev/docs/examples/review-smoke.yml" .ai-workflow/project.yml
+   git switch -c acs-review-article
+   command -v node
+   printf '%s\n' "$acs_dev/tests/fixtures/workflow-cli.mjs"
+   code --new-window --extensionDevelopmentPath="$acs_dev/extensions/core" "$PWD"
+   ```
+
+2. **新しく開いた開発ホスト**のExplorerで確認用リポジトリのルート `project` を確認して信頼する。**Preferences: Open User Settings (JSON)** から下記を既存設定に追加し、2つの絶対パスを手順1の出力で置き換える。`externalSandbox: true` はこのローカル検証用CLIでコメント選択を試すために使う。任意のCLIにGitHubテキストを渡す場合は、別途そのCLIの権限を制限する。
+
+   ```json
+   {
+     "aiContentStudio.cliProfiles": {
+       "review-smoke": {
+         "command": "/absolute/path/to/node",
+         "args": [
+           "/absolute/path/to/tests/fixtures/workflow-cli.mjs",
+           "success"
+         ],
+         "externalSandbox": true
+       }
+     }
+   }
+   ```
+
+3. 同じ開発ホストで必要なら **AI Content Studio: Connect to GitHub** を実行する。テスト用Issue行の **Workflow Run → Run current step** を選ぶ。GitHubの文章は選択を空にして **Send and run**。**CLI succeeded** と `article.md` の生成を確認する。**開発ホスト側のターミナル**で次を実行し、表示されたPRのURLを控える。
+
+   ```sh
+   git add article.md
+   git commit -m "Add article draft"
+   git push -u origin acs-review-article
+   gh pr create --draft --title "Review smoke: article" --body "Review verification"
+   ```
+
+4. 同じIssueから **Workflow Run → Link pull request: Article draft** を選んでURLを入力し、**Link PR**。**Review: Article draft → View changed files and diff → article.md** を開く。追加行を選んでコメントを投稿する。**Add review comment** から全体にもコメントを投稿し、**View review comments** とGitHubのPRで両方の記録を確認する。
+5. 開発ホストのUser Settingsで `review-smoke` の最後の引数を `revision` に変更する。**Review: Article draft → Request corrections with AI CLI** で `Tighten the introduction` を入力し、行コメントのみを選ぶ。プレビューに対象PR、コミット、行コメント、追加指示が表示されることを確認して **Send and run**。同じIssueの実行ログで成功し、`article.md` が更新される。push前はレビュー画面に新しい版の待機が出る。開発ホスト側のターミナルで次を実行する。
+
+   ```sh
+   git add article.md
+   git commit -m "Revise the article"
+   git push
+   ```
+
+6. **Review: Article draft** を開き直し、新しいコミットと差分を確認する。**Mark PR ready for review** を選び、承認者がGitHubから新しい版を承認する。再度メニューを開くと **Approved** が表示される。この時点で **Check review and complete step** を試すと、確定待ちで停止する。作成者がVS Codeで **Finalize artifact by merging PR** を確認してマージし、メニューを開き直す。確定版が表示され、**Check review and complete step** の操作で初めて **Image plan** が現在の工程になる。
+7. 同じ開発ホストのターミナルで `git fetch origin` と `git switch -c acs-review-image-plan origin/HEAD` を順に実行する。最後の引数を `success` に戻し、同じIssueの **Run current step** で `image-plan.md` を生成する。手順3と同様に別ブランチのDraft PRを作成して **Link pull request: Image plan** に紐付ける。指摘・修正push後、今度はGitHub側でDraft解除・承認・マージを行う。開発ホストで **Developer: Reload Window** を実行し、リンク・レビュー・確定版が復元されること、明示的な完了確認で全工程完了になることを確認する。承認後に新しいコミットをpushした場合は、再承認まで完了できないことも確認できる。
+
+実際の記事生成・画像企画で検証する場合は、同じ工程構成の `execution.ai` と `skill` を使用するプロファイルとSKILLに置き換える。管理Codexプロファイルで制作フォルダーのファイルを修正する場合は `access: workspace-write` を指定する。

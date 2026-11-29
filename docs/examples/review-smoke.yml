@@ -1,0 +1,19 @@
+steps:
+  - id: article-draft
+    name: Article draft
+    execution:
+      kind: skill
+      ai: review-smoke
+      skill: article-production
+    review: human
+    completion: [succeeded, approved, artifact-confirmed]
+    artifacts: [article.md]
+  - id: image-plan
+    name: Image plan
+    execution:
+      kind: skill
+      ai: review-smoke
+      skill: article-image-planning
+    review: human
+    completion: [succeeded, approved, artifact-confirmed]
+    artifacts: [image-plan.md]
