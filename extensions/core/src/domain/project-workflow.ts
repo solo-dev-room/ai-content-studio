@@ -16,6 +16,7 @@ export interface WorkflowStep {
   execution: Execution;
   review: "human" | "none";
   completion: CompletionCondition[];
+  artifacts?: string[];
 }
 
 export type ProjectWorkflow = WorkflowStep[];
@@ -107,6 +108,34 @@ function completion(
   return value;
 }
 
+function artifacts(value: unknown, path: string): string[] | undefined {
+  if (value === undefined) return;
+  if (!Array.isArray(value) || !value.length) {
+    throw new InvalidWorkflow(`${path} must be a non-empty list of files.`);
+  }
+  const files = value.map((item, index) =>
+    label(item, `${path}[${index + 1}]`),
+  );
+  if (
+    files.some(
+      (file) =>
+        /[:\\]/.test(file) ||
+        file.includes("\0") ||
+        file
+          .split("/")
+          .some((segment) => !segment || segment === "." || segment === ".."),
+    )
+  ) {
+    throw new InvalidWorkflow(
+      `${path} must contain relative paths inside the workspace.`,
+    );
+  }
+  if (new Set(files).size !== files.length) {
+    throw new InvalidWorkflow(`${path} must not repeat a file.`);
+  }
+  return files;
+}
+
 export function validateProjectWorkflow(value: unknown): ProjectWorkflow {
   const { steps } = mapping(value, "Project", ["steps"]);
   if (!Array.isArray(steps) || !steps.length) {
@@ -122,6 +151,7 @@ export function validateProjectWorkflow(value: unknown): ProjectWorkflow {
       "execution",
       "review",
       "completion",
+      "artifacts",
     ]);
     const id = label(step.id, `${path}.id`);
     if (!/^[a-z0-9][a-z0-9_-]*$/.test(id)) {
@@ -144,6 +174,7 @@ export function validateProjectWorkflow(value: unknown): ProjectWorkflow {
         `${path}.completion`,
         step.review,
       ),
+      artifacts: artifacts(step.artifacts, `${path}.artifacts`),
     };
   });
 }

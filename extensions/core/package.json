@@ -45,6 +45,13 @@
       ]
     },
     "menus": {
+      "view/item/context": [
+        {
+          "command": "ai-content-studio.manageWorkflowRun",
+          "when": "view == ai-content-studio.productionIssues && viewItem == acsProductionIssue",
+          "group": "inline"
+        }
+      ],
       "view/title": [
         {
           "command": "ai-content-studio.refreshProjectWorkflow",
@@ -61,6 +68,56 @@
     "configuration": {
       "title": "AI Content Studio",
       "properties": {
+        "aiContentStudio.cliProfiles": {
+          "type": "object",
+          "default": {},
+          "scope": "application",
+          "description": "User-owned AI CLI profiles. Each key maps to an executable and an args array. The workflow prompt is sent on stdin.",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "custom",
+                  "codex"
+                ],
+                "default": "custom"
+              },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "workspace-write"
+                ],
+                "description": "Managed Codex sandbox; defaults to read-only."
+              },
+              "externalSandbox": {
+                "type": "boolean",
+                "description": "Allow selection of GitHub text only if you configured a restricted sandbox outside the extension."
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3600,
+                "default": 900
+              },
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
         "aiContentStudio.showStepIds": {
           "type": "boolean",
           "default": false,
@@ -70,6 +127,12 @@
       }
     },
     "commands": [
+      {
+        "command": "ai-content-studio.manageWorkflowRun",
+        "title": "Workflow Run",
+        "category": "AI Content Studio",
+        "icon": "$(play)"
+      },
       {
         "command": "ai-content-studio.openSmokeView",
         "title": "AI Content Studio: Open Smoke View"

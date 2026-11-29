@@ -62,16 +62,17 @@ export function createProductionIssuesView(
       onDidChangeTreeData: changes.event,
       getChildren: () => {
         if (!repository) return [];
-        const items = issues.map((issue) => {
+        const items: vscode.TreeItem[] = issues.map((issue) => {
           const item = new vscode.TreeItem(`#${issue.number} ${issue.title}`);
           item.id = `${repository?.owner}/${repository?.name}#${issue.number}`;
           item.description = issue.state;
+          item.contextValue = "acsProductionIssue";
           item.command = {
             command: openCommand,
             title: "Open Issue",
             arguments: [repository, issue.number],
           };
-          return item;
+          return Object.assign(item, { repository, issue });
         });
         if (nextPage !== undefined) {
           const more = new vscode.TreeItem("Load more issues");
