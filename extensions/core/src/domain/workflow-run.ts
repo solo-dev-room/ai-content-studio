@@ -1,3 +1,4 @@
+import type { ReviewReference, WorkflowReview } from "./workflow-review";
 import type { ProjectWorkflow, WorkflowStep } from "./project-workflow";
 
 export type RunStatus =
@@ -19,6 +20,7 @@ export interface WorkflowRun {
   completedAt?: string;
   exitCode?: number;
   error?: string;
+  revises?: { reference: ReviewReference; revision: string };
 }
 
 export function stepConfig(step: WorkflowStep) {
@@ -29,9 +31,17 @@ export function currentStep(
   steps: ProjectWorkflow,
   runs: WorkflowRun[],
   issueKey: string,
+  reviews: WorkflowReview[] = [],
 ) {
   return steps.find(
     (step) =>
+      !reviews.some(
+        (review) =>
+          review.issueKey === issueKey &&
+          review.stepId === step.id &&
+          review.stepConfig === stepConfig(step) &&
+          review.completion !== undefined,
+      ) &&
       !runs.some(
         (run) =>
           run.issueKey === issueKey &&

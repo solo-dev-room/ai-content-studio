@@ -10,6 +10,9 @@ import type {
   ProjectRepository,
   ProductionIssue,
 } from "../domain/production-issue";
+import type { WorkflowStep } from "../domain/project-workflow";
+import type { GitHubReviewSource } from "../infrastructure/github-review-source";
+import { openGitHubReview, type ReviewPreview } from "./github-review-actions";
 import { canVerifyResult, stepConfig } from "../domain/workflow-run";
 import type { WorkflowRun } from "../domain/workflow-run";
 import type { WorkspaceRuns } from "../infrastructure/vscode-workflow-runs";
@@ -41,6 +44,7 @@ export function registerWorkflowRunActions(
   workspace: WorkspaceRuns,
   cliProfile: (alias: string) => CliProfile,
   readWorkflowRunLog: (path: string) => Promise<string>,
+  reviewSource: GitHubReviewSource,
 ): vscode.Disposable {
   const knownLogs = new Map<string, string>();
   const previews = new Map<string, string>();
@@ -66,6 +70,48 @@ export function registerWorkflowRunActions(
       },
     );
   }
+
+  async function showPreview(name: string, text: string) {
+    const preview = vscode.Uri.from({
+      scheme: previewScheme,
+      path: `/${crypto.randomUUID()}/${name}`,
+    });
+    previews.set(preview.toString(), text);
+    try {
+      await vscode.window.showTextDocument(
+        await vscode.workspace.openTextDocument(preview),
+        { preview: true, viewColumn: vscode.ViewColumn.Beside },
+      );
+    } catch (error) {
+      previews.delete(preview.toString());
+      throw error;
+    }
+  }
+
+  const reviewPreview: ReviewPreview = async (
+    scope,
+    step,
+    profile,
+    instructions,
+    extra,
+    revision,
+  ) => {
+    await showPreview(
+      "CLI-input.txt",
+      buildWorkflowPrompt(scope, step, instructions, extra, revision),
+    );
+    const boundary =
+      profile.contextAccess === "external-sandbox"
+        ? "Externally configured sandbox. The extension cannot verify its permissions."
+        : profile.contextAccess
+          ? `Managed sandbox: ${profile.contextAccess}.`
+          : "Custom CLI profile. GitHub text is excluded.";
+    const decision = await vscode.window.showWarningMessage(
+      `Review the CLI input in the editor before running. ${boundary}`,
+      "Send and run",
+    );
+    return decision === "Send and run";
+  };
 
   return vscode.Disposable.from(
     logChanged,
@@ -158,9 +204,51 @@ export function registerWorkflowRunActions(
               },
             });
           }
+          const savedReview = (candidate: WorkflowStep) =>
+            state.reviews.find((record) => record.stepId === candidate.id);
+          for (const reviewStep of scope.steps.filter(
+            (candidate) =>
+              candidate.review === "human" &&
+              (candidate.id === step?.id || savedReview(candidate)),
+          )) {
+            const linked = savedReview(reviewStep);
+            if (!linked && state.busy) continue;
+            actions.push({
+              label: linked
+                ? `Review: ${reviewStep.name}`
+                : `Link pull request: ${reviewStep.name}`,
+              description: linked?.reference.target,
+              run: () =>
+                openGitHubReview({
+                  source: reviewSource,
+                  repository,
+                  step: reviewStep,
+                  linked,
+                  current: reviewStep.id === step?.id,
+                  runs,
+                  fresh: async () => {
+                    const fresh = await workspace.forIssue(
+                      repository,
+                      issue.number,
+                    );
+                    if (fresh.runs !== runs || !fresh.workflowReady)
+                      throw new Error(
+                        "The project changed. Open Workflow Run again.",
+                      );
+                    return fresh;
+                  },
+                  showPreview,
+                  reviewPreview,
+                  cliProfile,
+                }),
+            });
+          }
           if (step?.execution.kind === "skill" && !state.busy) {
             const expected = stepConfig(step);
-            if (!(latest?.status === "succeeded" && step.review === "human")) {
+            if (
+              !savedReview(step) &&
+              !(latest?.status === "succeeded" && step.review === "human")
+            ) {
               const alias = step.execution.ai;
               actions.push({
                 label: latest ? "Re-run current step" : "Run current step",
@@ -228,37 +316,10 @@ export function registerWorkflowRunActions(
                     if (selected === undefined) return;
                     for (const entry of selected) entry.include();
                   }
-                  const preview = vscode.Uri.from({
-                    scheme: previewScheme,
-                    path: `/CLI-input-${crypto.randomUUID()}.txt`,
-                  });
-                  previews.set(
-                    preview.toString(),
-                    buildWorkflowPrompt(scope, step, context, extra),
-                  );
-                  try {
-                    await vscode.window.showTextDocument(
-                      await vscode.workspace.openTextDocument(preview),
-                      {
-                        preview: true,
-                        viewColumn: vscode.ViewColumn.Beside,
-                      },
-                    );
-                  } catch (error) {
-                    previews.delete(preview.toString());
-                    throw error;
-                  }
-                  const boundary =
-                    profile.contextAccess === "external-sandbox"
-                      ? "Externally configured sandbox; the extension cannot verify its permissions."
-                      : profile.contextAccess
-                        ? `Managed sandbox: ${profile.contextAccess}.`
-                        : "Custom CLI profile; GitHub text is excluded.";
-                  const decision = await vscode.window.showWarningMessage(
-                    `Review the CLI input in the editor before running. ${boundary}`,
-                    "Send and run",
-                  );
-                  if (decision !== "Send and run") return;
+                  if (
+                    !(await reviewPreview(scope, step, profile, context, extra))
+                  )
+                    return;
                   const fresh = await workspace.forIssue(
                     repository,
                     issue.number,

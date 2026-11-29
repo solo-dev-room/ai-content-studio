@@ -11,6 +11,10 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import type { RunLease, WorkflowRunStore } from "../application/workflow-runs";
+import type {
+  ReviewReference,
+  WorkflowReview,
+} from "../domain/workflow-review";
 import type { WorkflowRun } from "../domain/workflow-run";
 import { logLimitBytes } from "./sanitized-run-log";
 
@@ -46,6 +50,35 @@ function isLease(value: unknown): value is RunLease {
   );
 }
 
+function isReference(value: unknown): value is ReviewReference {
+  if (!value || typeof value !== "object") return false;
+  const reference = value as Partial<ReviewReference>;
+  return (
+    typeof reference.provider === "string" &&
+    Boolean(reference.provider) &&
+    typeof reference.target === "string" &&
+    Boolean(reference.target)
+  );
+}
+
+function isReview(value: unknown): value is WorkflowReview {
+  if (!value || typeof value !== "object") return false;
+  const review = value as Partial<WorkflowReview>;
+  const completion = review.completion;
+  return (
+    typeof review.issueKey === "string" &&
+    typeof review.stepId === "string" &&
+    typeof review.stepConfig === "string" &&
+    isReference(review.reference) &&
+    (completion === undefined ||
+      (completion &&
+        typeof completion.revision === "string" &&
+        typeof completion.completedAt === "string" &&
+        (completion.finalVersion === undefined ||
+          typeof completion.finalVersion === "string")))
+  );
+}
+
 function isRun(value: unknown): value is WorkflowRun {
   if (!value || typeof value !== "object") return false;
   const run = value as Partial<WorkflowRun>;
@@ -62,7 +95,11 @@ function isRun(value: unknown): value is WorkflowRun {
     (run.completedAt === undefined ||
       (run.status === "succeeded" && typeof run.completedAt === "string")) &&
     (run.exitCode === undefined || Number.isSafeInteger(run.exitCode)) &&
-    (run.error === undefined || typeof run.error === "string")
+    (run.error === undefined || typeof run.error === "string") &&
+    (run.revises === undefined ||
+      (run.revises &&
+        isReference(run.revises.reference) &&
+        typeof run.revises.revision === "string"))
   );
 }
 
@@ -91,18 +128,22 @@ export function makeWorkflowRunStore(
     createHash("sha256").update(projectRoot).digest("hex"),
   );
   const stateFile = join(dir, "runs.json");
+  const reviewFile = join(dir, "reviews.json");
   const leaseFile = join(dir, "active.json");
   const recoveryFile = (id: string) =>
     join(dir, `recovery-${checkedId(id)}.json`);
 
-  async function prepare(data: WorkflowRun[] | RunLease) {
+  async function prepare(data: WorkflowRun[] | WorkflowReview[] | RunLease) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const temp = join(dir, `.${randomUUID()}.tmp`);
     await writeFile(temp, JSON.stringify(data), { flag: "wx", mode: 0o600 });
     return temp;
   }
 
-  async function replace(path: string, payload: WorkflowRun[] | RunLease) {
+  async function replace(
+    path: string,
+    payload: WorkflowRun[] | WorkflowReview[] | RunLease,
+  ) {
     const temp = await prepare(payload);
     try {
       await rename(temp, path);
@@ -142,6 +183,14 @@ export function makeWorkflowRunStore(
       return value;
     },
     saveRuns: (runs) => replace(stateFile, runs),
+    async readReviews() {
+      const value = await readJson(reviewFile);
+      if (value === undefined) return [];
+      if (!Array.isArray(value) || !value.every(isReview))
+        throw new Error("Local workflow reviews are invalid.");
+      return value;
+    },
+    saveReviews: (reviews) => replace(reviewFile, reviews),
     readLease,
     acquire: (lease) => exclusive(leaseFile, lease),
     async updateLease(lease) {

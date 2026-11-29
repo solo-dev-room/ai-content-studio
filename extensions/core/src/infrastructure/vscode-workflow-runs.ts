@@ -137,6 +137,7 @@ export function makeWorkspaceRuns(storage: vscode.Uri) {
     const repositoryName = `${resolved.owner}/${resolved.name}`;
     return {
       runs,
+      root,
       scope: {
         issueKey: `${repositoryName.toLowerCase()}#${number}`,
         issueUrl: `https://github.com/${repositoryName}/issues/${number}`,

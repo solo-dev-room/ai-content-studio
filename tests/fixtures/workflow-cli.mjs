@@ -13,9 +13,13 @@ if (mode === "fail") {
 } else if (mode === "wait" || mode === "ignore-stop") {
   if (mode === "ignore-stop") process.on("SIGTERM", () => {});
   setInterval(() => console.log("Fixture is still running"), 1_000);
-} else if (mode === "success") {
+} else if (mode === "success" || mode === "revision") {
+  const content =
+    mode === "revision"
+      ? `Fixture revision: ${payload.additionalInstructions}\n`
+      : "Fixture output\n";
   for (const file of payload.expectedArtifacts) {
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, "Fixture output\n", "utf8");
+    await writeFile(file, content, "utf8");
   }
 }

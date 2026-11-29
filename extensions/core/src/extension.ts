@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { activate as createSmokeApi } from "./activate";
 import { createProductionIssues } from "./application/production-issues";
+import { createGitHubReviewSource } from "./infrastructure/github-review-source";
 import { createGitHubIssueSource } from "./infrastructure/github-issue-source";
 import {
   connectGitHub,
@@ -33,6 +34,7 @@ export function activate(context: vscode.ExtensionContext) {
       workspaceRuns,
       cliProfile,
       readWorkflowRunLog,
+      createGitHubReviewSource(readGitHubAccessToken),
     ),
     createProjectWorkflowView(readWorkspaceWorkflow),
     vscode.commands.registerCommand("ai-content-studio.openSmokeView", () =>
