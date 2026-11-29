@@ -282,6 +282,80 @@ describe("workflow execution through the local store and subprocess", () => {
     expect(state.step?.id).toBe(first.id);
   }, 10_000);
 
+  it.each(["cancelled", "timed-out"] as const)(
+    "allows a retry after confirming a %s CLI stopped while the original host stays alive",
+    async (status) => {
+      const store = makeWorkflowRunStore(storage, workspace);
+      let finishStop!: () => void;
+      const stopping = new Promise<void>((resolve) => {
+        finishStop = resolve;
+      });
+      let cliAlive = true;
+      let launches = 0;
+      const deps: Parameters<typeof makeWorkflowRuns>[0] = {
+        store,
+        hostPid: process.pid,
+        isHostAlive: () => true,
+        isCliAlive: () => cliAlive,
+        launch: async (request) => {
+          if (++launches > 1) return { status: "succeeded", exitCode: 0 };
+          await request.onStart(1234);
+          await stopping;
+          return { status, processMayStillBeRunning: true };
+        },
+        missingArtifacts: async () => [],
+      };
+      const runs = makeWorkflowRuns(deps);
+      const other = makeWorkflowRuns({ ...deps, hostPid: process.pid + 1 });
+      controllers.push(runs, other);
+      try {
+        const id = await start(runs, "wait");
+        await expect
+          .poll(async () => (await store.readLease())?.childPid)
+          .toBe(1234);
+        const lease = { id, hostPid: process.pid, childPid: 1234 };
+        const cancellation =
+          status === "cancelled" ? runs.cancel(id) : undefined;
+        expect((await runs.snapshot(scope)).recoverableLease).toBeUndefined();
+        expect((await other.snapshot(scope)).recoverableLease).toBeUndefined();
+        await expect(other.recover(lease)).rejects.toThrow(
+          "still running or stopping",
+        );
+
+        finishStop();
+        await cancellation;
+        const recoverable = {
+          ...lease,
+          awaitingStopConfirmation: true,
+        } as const;
+        await expect
+          .poll(async () => (await runs.snapshot(scope)).recoverableLease)
+          .toEqual(recoverable);
+        expect((await other.snapshot(scope)).recoverableLease).toEqual(
+          recoverable,
+        );
+        await expect(start(runs, "success")).rejects.toThrow(
+          "already owns this project",
+        );
+        await expect(runs.recover(recoverable)).rejects.toThrow(
+          "CLI process may still be active",
+        );
+        expect(await store.readLease()).toEqual(recoverable);
+
+        cliAlive = false;
+        await runs.recover(recoverable);
+        expect((await runs.snapshot(scope)).latest?.status).toBe(status);
+        expect(await store.readLease()).toBeUndefined();
+        await start(runs, "success");
+        await expect
+          .poll(async () => (await runs.snapshot(scope)).latest?.status)
+          .toBe("succeeded");
+      } finally {
+        finishStop();
+      }
+    },
+  );
+
   it("marks a lost host interrupted and requires explicit recovery before retry", async () => {
     const store = makeWorkflowRunStore(storage, workspace);
     const lease = { id: randomUUID(), hostPid: 123_456 };

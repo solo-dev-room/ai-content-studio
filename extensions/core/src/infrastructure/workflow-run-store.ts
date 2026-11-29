@@ -39,7 +39,10 @@ function isLease(value: unknown): value is RunLease {
     typeof lease.id === "string" &&
     idPattern.test(lease.id) &&
     positiveInteger(lease.hostPid) &&
-    (lease.childPid === undefined || positiveInteger(lease.childPid))
+    (lease.childPid === undefined || positiveInteger(lease.childPid)) &&
+    (lease.awaitingStopConfirmation === undefined ||
+      (lease.awaitingStopConfirmation === true &&
+        positiveInteger(lease.childPid)))
   );
 }
 

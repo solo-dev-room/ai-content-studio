@@ -118,6 +118,9 @@ export function registerWorkflowRunActions(
                   : "Ready to run.";
           if (state.busy)
             hint = "This project has an active or interrupted run.";
+          if (state.recoverableLease?.awaitingStopConfirmation)
+            hint =
+              "Waiting for you to confirm the CLI and its subprocesses have stopped.";
           if (
             latest?.status === "succeeded" &&
             step?.review === "human" &&
@@ -136,19 +139,22 @@ export function registerWorkflowRunActions(
               run: () => runs.cancel(id),
             });
           }
-          if (state.interruptedLease) {
-            const lease = state.interruptedLease;
+          if (state.recoverableLease) {
+            const lease = state.recoverableLease;
             actions.push({
-              label: "Recover interrupted run",
+              label: lease.awaitingStopConfirmation
+                ? "Confirm CLI stopped and release reservation"
+                : "Recover interrupted run",
               detail:
-                "Release the previous host's reservation after checking that its CLI has stopped.",
+                "Check that the CLI and its subprocesses have stopped before releasing the reservation.",
               run: async () => {
                 const choice = await vscode.window.showWarningMessage(
-                  "Recover the interrupted run only after confirming the previously launched CLI is stopped.",
+                  "Confirm only after checking that the CLI and any subprocesses it started have stopped.",
                   { modal: true },
-                  "The CLI is stopped",
+                  "The CLI and subprocesses are stopped",
                 );
-                if (choice === "The CLI is stopped") await runs.recover(lease);
+                if (choice === "The CLI and subprocesses are stopped")
+                  await runs.recover(lease);
               },
             });
           }

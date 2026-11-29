@@ -10,6 +10,7 @@ export interface RunLease {
   id: string;
   hostPid: number;
   childPid?: number;
+  awaitingStopConfirmation?: true;
 }
 
 export interface WorkflowRunStore {
@@ -110,6 +111,11 @@ export function makeWorkflowRuns(deps: Dependencies) {
       store.readLease(),
     ]);
     const interrupted = Boolean(lease && !deps.isHostAlive(lease.hostPid));
+    const awaitingStop = Boolean(
+      lease?.awaitingStopConfirmation &&
+      active?.id !== lease.id &&
+      stored.some((run) => run.id === lease.id && run.status !== "running"),
+    );
     const runs = stored.map((run): WorkflowRun =>
       run.status === "running" && (lease?.id !== run.id || interrupted)
         ? { ...run, status: "interrupted" }
@@ -133,7 +139,7 @@ export function makeWorkflowRuns(deps: Dependencies) {
         active && lease?.id === active.id
           ? history.find((run) => run.id === lease.id)
           : undefined,
-      interruptedLease: interrupted ? lease : undefined,
+      recoverableLease: interrupted || awaitingStop ? lease : undefined,
       storageError,
     };
   }
@@ -226,7 +232,18 @@ export function makeWorkflowRuns(deps: Dependencies) {
             ...runs,
             { ...run, ...result, endedAt: new Date().toISOString() },
           ]);
-          if (!processMayStillBeRunning) await store.release(lease);
+          if (processMayStillBeRunning) {
+            const retained = await store.readLease();
+            if (retained?.id === lease.id && retained.childPid !== undefined) {
+              // Publish only after the runner returns and its terminal state is saved.
+              await store.updateLease({
+                ...retained,
+                awaitingStopConfirmation: true,
+              });
+            }
+          } else {
+            await store.release(lease);
+          }
         } catch {
           storageError = true;
         } finally {
@@ -290,19 +307,33 @@ export function makeWorkflowRuns(deps: Dependencies) {
 
   async function recover(lease: RunLease) {
     if (!(await store.claimRecovery(lease)))
-      throw new Error("Another window is checking this interrupted run.");
+      throw new Error("Another window is checking this run.");
     try {
       const current = await store.readLease();
-      if (
-        current?.id !== lease.id ||
-        deps.isHostAlive(current.hostPid) ||
-        (current.childPid !== undefined && deps.isCliAlive(current.childPid))
-      ) {
-        throw new Error(
-          "The previous host or CLI may still be active. Recovery was not applied.",
-        );
+      if (current?.id !== lease.id || active?.id === lease.id) {
+        throw new Error("This run is active or its reservation has changed.");
       }
       const runs = await store.readRuns();
+      const terminal = runs.some(
+        (run) => run.id === lease.id && run.status !== "running",
+      );
+      if (
+        deps.isHostAlive(current.hostPid) &&
+        !(
+          current.awaitingStopConfirmation &&
+          current.childPid !== undefined &&
+          terminal
+        )
+      ) {
+        throw new Error(
+          "The previous host is still running or stopping the CLI.",
+        );
+      }
+      if (current.childPid !== undefined && deps.isCliAlive(current.childPid)) {
+        throw new Error(
+          "The recorded CLI process may still be active. Recovery was not applied.",
+        );
+      }
       await store.saveRuns(
         runs.map((run) =>
           run.id === lease.id && run.status === "running"
