@@ -1,0 +1,32 @@
+{
+  "name": "ai-content-studio",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.30.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs && pnpm --filter ai-content-studio-core --fail-if-no-match build:css",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "eslint . --max-warnings=0",
+    "format:check": "prettier --check package.json pnpm-workspace.yaml tsconfig.json eslint.config.js docs/development.md .github .vscode extensions packages scripts tests",
+    "package": "pnpm build && node scripts/package.mjs",
+    "test:vscode": "node scripts/test-vscode.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.0.0",
+    "@types/vscode": "1.110.0",
+    "@vscode/test-electron": "^2.5.2",
+    "@vscode/vsce": "^3.7.0",
+    "esbuild": "^0.27.0",
+    "eslint": "^10.0.0",
+    "globals": "^16.5.0",
+    "prettier": "^3.7.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.55.0",
+    "vitest": "^4.0.0"
+  }
+}

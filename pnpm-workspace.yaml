@@ -1,0 +1,6 @@
+packages:
+  - extensions/*
+  - packages/*
+
+onlyBuiltDependencies:
+  - esbuild

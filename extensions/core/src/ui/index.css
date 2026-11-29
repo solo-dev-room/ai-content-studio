@@ -1,0 +1,7 @@
+@import "tailwindcss" source("./");
+
+body {
+  background: var(--vscode-editor-background);
+  color: var(--vscode-editor-foreground);
+  font-family: var(--vscode-font-family);
+}

@@ -1,0 +1,25 @@
+{
+  "name": "ai-content-studio-activation-probe",
+  "displayName": "AI Content Studio Activation Probe",
+  "description": "Development-only probe for the Core extension API.",
+  "publisher": "solo-dev-room",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/solo-dev-room/ai-content-studio.git"
+  },
+  "engines": {
+    "vscode": "^1.110.0"
+  },
+  "main": "./dist/extension.cjs",
+  "activationEvents": [],
+  "files": [
+    "dist/extension.cjs",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@ai-content-studio/extension-api": "workspace:*"
+  }
+}

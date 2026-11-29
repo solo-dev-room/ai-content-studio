@@ -1,0 +1,9 @@
+{
+  "name": "ai-content-studio-test-driver",
+  "version": "0.0.1",
+  "publisher": "solo-dev-room",
+  "engines": {
+    "vscode": "^1.110.0"
+  },
+  "private": true
+}
