@@ -91,3 +91,55 @@ GitHubのREST応答はInfrastructureで制作対象・コメントへ変換す�
 ### 自動検証
 
 VitestでGit remoteの形式と実リポジトリのルート判定、IssueとPRの区別、ページ分割、本文と全コメントの取得、認証・権限・通信エラー、ワークスペース切り替え後の誤取得防止を確認する。VS Code Extension Hostのスモークテストでは、開発版とVSIX版でIssueビューと更新コマンドを起動する。実アカウントのブラウザー認証は上記の手動手順で確認する。
+
+## 段階4のCLI実行と工程状態
+
+**AI Content Studio Issues** のIssue行で **Workflow Run** を開くと、現在の工程と実行履歴を確認できる。工程は設定の先頭から順に進み、次工程の起動は人間が指示する。段階4では `execution.kind: skill` の工程を実行できる。
+
+- 共有YAMLの `execution.ai` はCLIプロファイルの名前。実行ファイルと固定引数は利用者の **User Settings** の `aiContentStudio.cliProfiles` に記述する。CLIは非対話モードで標準入力を読めるよう設定する。拡張は作業ディレクトリに制作フォルダーを指定し、シェルを介さず起動する。構造化した制作対象ID、SKILL名、Issue本文、コメント、追加指示は標準入力で渡す。CLIは自身の既存設定・認証・契約を利用する。
+- 同じVS Codeプロファイルの同じ制作フォルダーでは、Issueが異なる場合もCLIを同時に1件だけ実行できる。複数ウィンドウ間では、ローカルストレージの排他的な予約で競合を防ぐ。
+- 実行履歴と標準出力・標準エラーのログは、リポジトリ外のCoreのVS Codeローカルストレージに保存する。ログは **Open log** を開き直すと更新される。ビューには最後の256 KiBまで表示し、先頭に完全なログのパスが出る。ログにはCLIが出力した制作情報が含まれる。
+- 再起動後も過去の結果と工程の完了は残る。通常の拡張終了ではCLIに停止を要求する。前の拡張ホストが異常終了した場合は、実行中だった記録を **Interrupted** として扱い、以前のCLIに再接続しない。CLIが停止したことを確認してから **Recover interrupted run** を実行する。以前のホストや記録されたプロセスが残っている場合は予約を解除しない。
+- CLIの終了コードが0でも、それだけでは工程は完了しない。レビュー不要で完了条件が `[succeeded, result-verified]` の工程は、`artifacts` に制作フォルダーからの相対ファイルパスを指定する。成功後に **Check artifacts and complete step** を実行すると、全ファイルがフォルダー内に存在することを確認して工程を完了する。ファイルの内容や更新日時の判定はこの段階の対象外。人間のレビューや成果物確定を要求する工程は、その条件を後続段階で扱う。
+
+### 手動確認
+
+1. **開発用ターミナル**でPRブランチのリポジトリルートを開き、以下を実行する。設定の変更や出力は一時の制作フォルダーで行う。
+
+   ```sh
+   pnpm install --frozen-lockfile
+   pnpm build
+   acs_dev="$PWD"
+   acs_project="$(mktemp -d /tmp/acs-workflow.XXXXXX)"
+   git -C "$acs_project" init
+   git -C "$acs_project" remote add origin https://github.com/solo-dev-room/ai-content-studio.git
+   mkdir -p "$acs_project/.ai-workflow"
+   cp "$acs_dev/docs/examples/cli-smoke.yml" "$acs_project/.ai-workflow/project.yml"
+   printf 'Node: %s\nFixture: %s\nProject: %s\n' "$(command -v node)" "$acs_dev/tests/fixtures/workflow-cli.mjs" "$acs_project"
+   code --new-window --extensionDevelopmentPath="$acs_dev/extensions/core" "$acs_project"
+   ```
+
+   macOSで `code` がPATHにない場合、最後の行の `code` を `"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"` に置き換える。
+
+2. **新しく開いた開発ホスト**で、Explorerのルート名が `acs-workflow.…` であることを確認する。自分で作った確認用フォルダーを信頼し、`Preferences: Open User Settings (JSON)` で次のプロファイルを追加する。パスは手順1で表示した絶対パスに置き換える。
+
+   ```json
+   {
+     "aiContentStudio.cliProfiles": {
+       "local-smoke": {
+         "command": "/absolute/path/to/node",
+         "args": [
+           "/absolute/path/to/tests/fixtures/workflow-cli.mjs",
+           "success"
+         ]
+       }
+     }
+   }
+   ```
+
+3. 同じ開発ホストで **AI Content Studio Issues** を展開する。必要ならコマンドパレットから **AI Content Studio: Connect to GitHub** を実行する。Issue行の再生アイコン **Workflow Run** を押し、**Run current step** を選び、追加指示に `manual smoke` と入力してEnterを押す。
+4. 同じIssueの **Workflow Run → Open log** を開く。GitHub上の対象ID、`acs-workflow-smoke`、`manual smoke`、一時制作フォルダーがログに出て、`out/acs-smoke.txt` が作られる。実行結果は **CLI succeeded** で、現在の工程はまだ最初の工程。**Check artifacts and complete step** を選ぶと次工程に進む。次工程は自動で起動しない。
+5. 別のIssueを選び、User Settingsの引数末尾を `wait` に変更して実行する。**Running** のログから開始を確認し、同じフォルダーの別ウィンドウまたは別Issueから再度開いても、実行中は新規実行を選べない。開始したウィンドウの **Cancel running CLI** を押すと **Cancelled** が残る。`fail` に変更して再実行すると **Failed** と終了コード7の履歴が残る。
+6. 開発ホストで **Developer: Reload Window** を実行する。Issuesビューから前と同じIssueの **Workflow Run** を開き、完了済みの工程や失敗・キャンセルした履歴、各ログが残ることを確認する。`no-artifact` を新しいIssueで実行するとCLIは成功するが、生成物がない場合は完了確認で止まる。このケースは手順1から別の空の制作フォルダーを作って確認する。
+
+検証用CLIはNode.jsのローカルプロセスで、AIサービスへの通信は行わない。実際のAI CLIを試す場合は、利用者が既に認証済みのCLIと使用可能なSKILLを選び、同じUser Settingsに非対話・標準入力モードのプロファイルを登録し、YAMLの `ai` と `skill` をその名前に変更する。たとえばCodex CLIで利用者が制作フォルダーへの書き込みを許可する場合、引数は `["exec", "--sandbox", "workspace-write", "-"]`。サービス側の利用枠・課金は既存契約に従う。

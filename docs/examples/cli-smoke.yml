@@ -1,0 +1,18 @@
+steps:
+  - id: draft
+    name: CLI smoke test
+    execution:
+      kind: skill
+      ai: local-smoke
+      skill: acs-workflow-smoke
+    review: none
+    completion: [succeeded, result-verified]
+    artifacts: [out/acs-smoke.txt]
+  - id: next
+    name: Next step
+    execution:
+      kind: skill
+      ai: local-smoke
+      skill: acs-workflow-smoke
+    review: human
+    completion: [approved]

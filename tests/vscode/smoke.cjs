@@ -33,6 +33,11 @@ exports.run = async function run() {
   await vscode.commands.executeCommand("ai-content-studio.openSmokeView");
   assert.equal(core.isActive, true);
   assert.equal(core.exports.ping(), "ready");
+  assert.ok(
+    (await vscode.commands.getCommands()).includes(
+      "ai-content-studio.manageWorkflowRun",
+    ),
+  );
   await vscode.commands.executeCommand(
     "ai-content-studio.projectWorkflow.focus",
   );
